@@ -14,6 +14,9 @@ try {
   if (init('action') == 'sync') {
     ajax::success(mercedesbat::sync());
   }
+  if (init('action') == 'images') {
+    ajax::success(mercedesbat::downloadImages());
+  }
   if (init('action') == 'debug') {
     ajax::success(mercedesbat::debugAttributes());
   }

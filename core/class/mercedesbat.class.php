@@ -69,6 +69,18 @@ class mercedesbat extends eqLogic {
     return $res;
   }
 
+  public static function downloadImages() {
+    $dir = __DIR__ . '/../../../../data/mercedesbat';
+    if (!is_dir($dir)) {
+      mkdir($dir, 0775, true);
+    }
+    $res = self::runPython('images', array('MB_IMG_DIR' => realpath($dir)));
+    if (empty($res['ok'])) {
+      throw new Exception(isset($res['error']) ? $res['error'] : 'Erreur');
+    }
+    return $res['images'];
+  }
+
   /* ---------- Connexion et synchronisation ---------- */
 
   public static function login() {

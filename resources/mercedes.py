@@ -398,6 +398,48 @@ def status(data_dir, debug=False):
     return vehicles
 
 
+def images(data_dir, out_dir):
+    """Download the car pictures shown in the Mercedes app (zip) and extract them."""
+    import io
+    import zipfile
+    token = get_token(data_dir)
+    r = requests.get(REST_BASE + "/v2/vehicles", headers=api_headers(token), timeout=TIMEOUT)
+    r.raise_for_status()
+    md = r.json() or {}
+    cars = list(md.get("assignedVehicles", []))
+    for fleet in md.get("fleets", []):
+        cars.extend(fleet.get("bookedVehicles", []))
+    res = {}
+    for car in cars:
+        vin = car.get("vin") or car.get("fin")
+        if not vin:
+            continue
+        rr = requests.get("%s/v1/vehicle/%s/topviewimage" % (REST_BASE, vin), headers=api_headers(token), timeout=60)
+        if rr.status_code >= 400:
+            res[vin] = {"error": "HTTP %s" % rr.status_code}
+            continue
+        target = os.path.join(out_dir, vin[-6:])
+        os.makedirs(target, exist_ok=True)
+        files = []
+        ctype = rr.headers.get("content-type", "")
+        if rr.content[:2] == b"PK":
+            with zipfile.ZipFile(io.BytesIO(rr.content)) as z:
+                for n in z.namelist():
+                    base = os.path.basename(n)
+                    if not base or not base.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
+                        continue
+                    with open(os.path.join(target, base), "wb") as f:
+                        f.write(z.read(n))
+                    files.append(base)
+        else:
+            ext = ".png" if "png" in ctype else ".jpg"
+            with open(os.path.join(target, "topview" + ext), "wb") as f:
+                f.write(rr.content)
+            files.append("topview" + ext)
+        res[vin[-6:]] = sorted(files)
+    return res
+
+
 def main():
     if len(sys.argv) < 3:
         out({"ok": False, "error": "usage: mercedes.py login|status <data_dir>"}, 2)
@@ -410,6 +452,8 @@ def main():
                 out({"ok": False, "error": "E-mail ou mot de passe manquant"})
             login(data_dir, email, password)
             out({"ok": True, "vehicles": status(data_dir)})
+        elif cmd == "images":
+            out({"ok": True, "images": images(data_dir, os.environ.get("MB_IMG_DIR", os.path.join(data_dir, "img")))})
         elif cmd in ("status", "debug"):
             out({"ok": True, "vehicles": status(data_dir, debug=(cmd == "debug"))})
         else:
