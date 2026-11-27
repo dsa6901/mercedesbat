@@ -1,0 +1,16 @@
+{
+  "id": "mercedesbat",
+  "name": "Mercedes Batterie",
+  "description": {"fr_FR": "Lecture seule du niveau de batterie, de l'autonomie électrique et de l'état de charge d'une Mercedes (compte Mercedes me)."},
+  "licence": "AGPL",
+  "author": "David (C-ISI)",
+  "require": "4.2",
+  "category": "devicecommunication",
+  "hasDependency": true,
+  "hasOwnDeamon": false,
+  "maxDependancyInstallTime": 15,
+  "changelog": "",
+  "documentation": "",
+  "language": ["fr_FR"],
+  "compatibility": ["miniplus","smart","rpi","docker","diy","atlas","luna"]
+}
