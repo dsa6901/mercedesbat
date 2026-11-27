@@ -42,24 +42,34 @@ if (!isConnect()) {
 </form>
 <script>
 document.getElementById('bt_mercedesbatLogin').addEventListener('click', function () {
-  savePluginConfig({
-    success: function () {
-      $.ajax({
-        type: 'POST',
-        url: 'plugins/mercedesbat/core/ajax/mercedesbat.ajax.php',
-        data: {action: 'login'},
-        dataType: 'json',
-        global: false,
-        error: function (request, status, error) { handleAjaxError(request, status, error); },
-        success: function (data) {
-          if (data.state != 'ok') {
-            $('#div_alert').showAlert({message: data.result, level: 'danger'});
-            return;
-          }
-          $('#div_alert').showAlert({message: '{{Connexion réussie, véhicule(s) trouvé(s) : }}' + data.result, level: 'success'});
-        }
-      });
-    }
-  });
+  var notify = function (msg, level) {
+    if (window.jeedomUtils && jeedomUtils.showAlert) { jeedomUtils.showAlert({message: msg, level: level}); }
+    else if ($('#div_alert').showAlert) { $('#div_alert').showAlert({message: msg, level: level}); }
+    else { alert(msg); }
+  };
+  var doLogin = function () {
+    notify('{{Connexion au compte Mercedes en cours...}}', 'info');
+    $.ajax({
+      type: 'POST',
+      url: 'plugins/mercedesbat/core/ajax/mercedesbat.ajax.php',
+      data: {action: 'login'},
+      dataType: 'json',
+      global: false,
+      error: function (request, status, error) { notify('{{Erreur : }}' + error, 'danger'); },
+      success: function (data) {
+        if (data.state != 'ok') { notify(data.result, 'danger'); return; }
+        notify('{{Connexion réussie, véhicule(s) trouvé(s) : }}' + data.result, 'success');
+      }
+    });
+  };
+  var saveBtn = document.getElementById('bt_savePluginConfig');
+  if (typeof savePluginConfig === 'function') {
+    savePluginConfig({success: doLogin});
+  } else if (saveBtn) {
+    saveBtn.click();
+    setTimeout(doLogin, 2000);
+  } else {
+    doLogin();
+  }
 });
 </script>
