@@ -17,6 +17,9 @@ try {
   if (init('action') == 'images') {
     ajax::success(mercedesbat::downloadImages());
   }
+  if (init('action') == 'jcicons') {
+    ajax::success(mercedesbat::exportJcIcons());
+  }
   if (init('action') == 'debug') {
     ajax::success(mercedesbat::debugAttributes());
   }

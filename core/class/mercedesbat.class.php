@@ -81,6 +81,28 @@ class mercedesbat extends eqLogic {
     return $res['images'];
   }
 
+  /* Copie les icones dans les "Images Persos" de Jeedom Connect */
+  public static function exportJcIcons() {
+    $dest = __DIR__ . '/../../../JeedomConnect/data/img/user_files';
+    if (!is_dir($dest)) {
+      throw new Exception(__('Jeedom Connect introuvable', __FILE__));
+    }
+    $n = array();
+    foreach (glob(__DIR__ . '/../../desktop/img/battery/*.png') as $f) {
+      $to = $dest . '/mb_' . basename($f);
+      if (copy($f, $to)) {
+        $n[] = basename($to);
+      }
+    }
+    foreach (glob(__DIR__ . '/../../../../data/mercedesbat/*/*_car.png') as $f) {
+      $to = $dest . '/mb_car_' . basename(dirname($f)) . '.png';
+      if (copy($f, $to)) {
+        $n[] = basename($to);
+      }
+    }
+    return $n;
+  }
+
   /* ---------- Connexion et synchronisation ---------- */
 
   public static function login() {
