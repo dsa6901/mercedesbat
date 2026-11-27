@@ -16,7 +16,7 @@ class mercedesbat extends eqLogic {
     if (file_exists($return['progress_file'])) {
       $return['state'] = 'in_progress';
     } elseif (file_exists($py)) {
-      exec(escapeshellarg($py) . ' -c "import requests, google.protobuf" 2>&1', $o, $rc);
+      exec(escapeshellarg($py) . ' -c "import requests, google.protobuf, websocket" 2>&1', $o, $rc);
       if ($rc == 0) {
         $return['state'] = 'ok';
       }

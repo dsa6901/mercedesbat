@@ -25,6 +25,7 @@ from google.protobuf.json_format import MessageToDict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mbproto import vehicle_events_pb2  # noqa: E402
+from mbproto import client_pb2  # noqa: E402
 
 LOGIN_BASE = "https://id.mercedes-benz.com"
 REST_BASE = "https://bff.emea-prod.mobilesdk.mercedes-benz.com"
@@ -258,6 +259,72 @@ def to_number(v):
         return None
 
 
+WS_URL = "wss://websocket.emea-prod.mobilesdk.mercedes-benz.com/v2/ws"
+
+
+def ws_read(token, vins, wait=45, log=None):
+    """Read the push VEP updates (same channel as the Mercedes app), then close."""
+    import websocket  # websocket-client
+    sid = str(uuid.uuid4()).upper()
+    headers = [
+        "Authorization: " + token,
+        "APP-SESSION-ID: " + sid,
+        "OUTPUT-FORMAT: PROTO",
+        "X-SessionId: " + sid,
+        "X-TrackingId: " + str(uuid.uuid4()).upper(),
+        "ris-os-name: " + OS_NAME,
+        "ris-os-version: " + OS_VERSION,
+        "ris-sdk-version: " + SDK_VERSION,
+        "ris-application-version: " + APP_VERSION,
+        "X-ApplicationName: " + APP_NAME,
+        "X-Locale: de-DE",
+        "User-Agent: " + APP_UA,
+    ]
+    found = {}
+    ws = websocket.create_connection(WS_URL, header=headers, timeout=15)
+    try:
+        end = time.time() + wait
+        while time.time() < end and not all(v in found for v in vins):
+            try:
+                op, data = ws.recv_data()
+            except websocket.WebSocketTimeoutException:
+                continue
+            if op != websocket.ABNF.OPCODE_BINARY:
+                continue
+            msg = vehicle_events_pb2.PushMessage()
+            msg.ParseFromString(data)
+            kind = msg.WhichOneof("msg")
+            if log is not None:
+                log.append("ws:" + str(kind))
+            if kind != "vepUpdates":
+                continue
+            d = MessageToDict(msg, preserving_proto_field_name=True)
+            for vin, upd in (d.get("vepUpdates", {}).get("updates") or {}).items():
+                attrs = upd.get("attributes") or {}
+                if "soc" in attrs or vin not in found:
+                    found.setdefault(vin, {}).update(attrs)
+            ack = client_pb2.ClientMessage()
+            ack.acknowledge_vep_updates_by_vin.sequence_number = msg.vepUpdates.sequence_number
+            ws.send_binary(ack.SerializeToString())
+    finally:
+        try:
+            ws.close()
+        except Exception:  # noqa
+            pass
+    return found
+
+
+def ws_value(attrs, name):
+    a = attrs.get(name)
+    if not isinstance(a, dict):
+        return None, None, None
+    st = a.get("status")
+    if st not in (None, 0, "VALID", "0"):
+        return None, None, None
+    val = next((a[k] for k in ("value", "int_value", "double_value", "bool_value", "string_value") if k in a), 0)
+    return val, a.get("display_value"), a.get("timestamp") or a.get("timestamp_in_ms")
+
+
 def status(data_dir, debug=False):
     token = get_token(data_dir)
     h = api_headers(token)
@@ -270,35 +337,52 @@ def status(data_dir, debug=False):
     for fleet in md.get("fleets", []):
         cars.extend(fleet.get("bookedVehicles", []))
 
+    vins = [c.get("vin") or c.get("fin") for c in cars if c.get("vin") or c.get("fin")]
+    dlog = [] if debug else None
+    wsdata = {}
+    try:
+        wsdata = ws_read(token, vins, log=dlog)
+    except Exception as e:  # noqa
+        if dlog is not None:
+            dlog.append("ws error: %s: %s" % (type(e).__name__, e))
+
     vehicles = []
     for car in cars:
         vin = car.get("vin") or car.get("fin")
         if not vin:
             continue
-        item = {"vin": vin, "name": car.get("licensePlate") or car.get("salesRelatedInformation", {})
-                .get("baumuster", {}).get("baumusterDescription") or vin}
+        item = {"tries": dlog} if debug else {}
+        item.update({"vin": vin, "name": car.get("licensePlate") or car.get("salesRelatedInformation", {})
+                .get("baumuster", {}).get("baumusterDescription") or vin})
         try:
-            dlog = [] if debug else None
-            if debug:
-                item["tries"] = dlog
-            r = get_widget(vin, token, dlog)
-            msg = vehicle_events_pb2.VehicleStatusUpdate()
-            msg.ParseFromString(r.content)
-            d = MessageToDict(msg, preserving_proto_field_name=True)
-            attrs = d.get("attributes", {})
-            soc, _, ts = attr_value(attrs, "soc")
-            rng, rng_disp, _ = attr_value(attrs, "rangeelectric", "range_electric")
-            chg, _, _ = attr_value(attrs, "chargingactive", "charging_active")
-            chgst, _, _ = attr_value(attrs, "chargingstatus", "charging_status")
+            attrs = wsdata.get(vin)
+            if attrs:
+                soc, _, ts = ws_value(attrs, "soc")
+                rng, rng_disp, _ = ws_value(attrs, "rangeelectric")
+                chg, _, _ = ws_value(attrs, "chargingactive")
+                chgst, _, _ = ws_value(attrs, "chargingstatus")
+                item["source"] = "websocket"
+            else:
+                r = get_widget(vin, token, dlog)
+                msg = vehicle_events_pb2.VehicleStatusUpdate()
+                msg.ParseFromString(r.content)
+                attrs = MessageToDict(msg, preserving_proto_field_name=True).get("attributes", {})
+                soc, _, ts = attr_value(attrs, "soc")
+                rng, rng_disp, _ = attr_value(attrs, "rangeelectric", "range_electric")
+                chg, _, _ = attr_value(attrs, "chargingactive", "charging_active")
+                chgst, _, _ = attr_value(attrs, "chargingstatus", "charging_status")
+                item["source"] = "widget"
+            if soc is None:
+                raise RuntimeError("niveau de batterie absent de la reponse Mercedes")
             item.update({
                 "soc": to_number(soc),
                 "range": to_number(rng_disp) if to_number(rng_disp) is not None else to_number(rng),
-                "charging": bool(chg) if chg is not None else None,
+                "charging": (str(chg).lower() in ("true", "1")) if chg is not None else None,
                 "charging_status": chgst,
                 "timestamp": ts,
             })
             if debug:
-                item["keys"] = sorted(k for k in attrs if any(x in k for x in ("soc", "rang", "charg")))
+                item["keys"] = sorted(k for k in attrs if any(x in k.lower() for x in ("soc", "rang", "charg")))
         except Exception as e:  # noqa
             item["error"] = "Lecture impossible : %s" % e
         vehicles.append(item)

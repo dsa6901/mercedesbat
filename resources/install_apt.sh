@@ -14,7 +14,7 @@ rm -rf "$DIR/venv"
 python3 -m venv "$DIR/venv"
 echo 60 > "$PROGRESS_FILE"
 "$DIR/venv/bin/pip" install --upgrade pip
-"$DIR/venv/bin/pip" install "requests>=2.28" "protobuf>=5.29,<7"
+"$DIR/venv/bin/pip" install "requests>=2.28" "protobuf>=5.29,<7" "websocket-client>=1.6"
 echo 100 > "$PROGRESS_FILE"
 echo "Installation terminee"
 rm -f "$PROGRESS_FILE"
