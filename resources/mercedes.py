@@ -299,7 +299,7 @@ def status(data_dir, debug=False):
             })
             if debug:
                 item["keys"] = sorted(k for k in attrs if any(x in k for x in ("soc", "rang", "charg")))
-        except requests.RequestException as e:
+        except Exception as e:  # noqa
             item["error"] = "Lecture impossible : %s" % e
         vehicles.append(item)
     return vehicles
