@@ -208,11 +208,30 @@ def api_headers(access_token):
         "ris-application-version": APP_VERSION,
         "ris-sdk-version": SDK_VERSION,
         "X-ApplicationName": APP_NAME,
-        "X-Locale": "de-DE",
-        "Content-Type": "application/json; charset=UTF-8",
+        "X-Locale": "fr-FR",
         "User-Agent": APP_UA,
-        "Content-Type": "application/json; charset=UTF-8",
     }
+
+
+def widget_variants(token):
+    base = api_headers(token)
+    v2 = dict(base, **{"X-Locale": "de-DE", "Content-Type": "application/json; charset=UTF-8"})
+    v3 = {"Authorization": "Bearer " + token, "User-Agent": APP_UA,
+          "Accept-Language": "de-DE;q=1.0, en-DE;q=0.9"}
+    v4 = dict(base, **{"Accept": "application/x-protobuf"})
+    return [("app", base), ("app-de", v2), ("rcp", v3), ("protobuf", v4)]
+
+
+def get_widget(vin, token, debug_log=None):
+    last = None
+    for name, h in widget_variants(token):
+        r = requests.get("%s/v1/vehicle/%s/vehicleattributes" % (WIDGET_BASE, vin), headers=h, timeout=TIMEOUT)
+        if debug_log is not None:
+            debug_log.append("%s=%s %s" % (name, r.status_code, r.text[:200] if r.status_code >= 400 else len(r.content)))
+        if r.status_code < 400:
+            return r
+        last = r
+    raise RuntimeError("HTTP %s : %s" % (last.status_code, last.text[:300]))
 
 
 def attr_value(attrs, *names):
@@ -259,10 +278,10 @@ def status(data_dir, debug=False):
         item = {"vin": vin, "name": car.get("licensePlate") or car.get("salesRelatedInformation", {})
                 .get("baumuster", {}).get("baumusterDescription") or vin}
         try:
-            r = requests.get("%s/v1/vehicle/%s/vehicleattributes" % (WIDGET_BASE, vin),
-                             headers=api_headers(token), timeout=TIMEOUT)
-            if r.status_code >= 400:
-                raise RuntimeError("HTTP %s : %s" % (r.status_code, r.text[:500]))
+            dlog = [] if debug else None
+            if debug:
+                item["tries"] = dlog
+            r = get_widget(vin, token, dlog)
             msg = vehicle_events_pb2.VehicleStatusUpdate()
             msg.ParseFromString(r.content)
             d = MessageToDict(msg, preserving_proto_field_name=True)
