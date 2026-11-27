@@ -284,7 +284,7 @@ def ws_read(token, vins, wait=45, log=None):
     ws = websocket.create_connection(WS_URL, header=headers, timeout=15)
     try:
         end = time.time() + wait
-        while time.time() < end and not all(v in found for v in vins):
+        while time.time() < end and not all("soc" in found.get(v, {}) for v in vins):
             try:
                 op, data = ws.recv_data()
             except websocket.WebSocketTimeoutException:
@@ -296,15 +296,20 @@ def ws_read(token, vins, wait=45, log=None):
             kind = msg.WhichOneof("msg")
             if log is not None:
                 log.append("ws:" + str(kind))
-            if kind != "vepUpdates":
-                continue
-            d = MessageToDict(msg, preserving_proto_field_name=True)
-            for vin, upd in (d.get("vepUpdates", {}).get("updates") or {}).items():
-                attrs = upd.get("attributes") or {}
-                if "soc" in attrs or vin not in found:
-                    found.setdefault(vin, {}).update(attrs)
             ack = client_pb2.ClientMessage()
-            ack.acknowledge_vep_updates_by_vin.sequence_number = msg.vepUpdates.sequence_number
+            if kind == "vehicle_status_updates":
+                d = MessageToDict(msg, preserving_proto_field_name=True)
+                cars = d.get("vehicle_status_updates", {}).get("vehicle_status_updates") or {}
+                for vin, car in cars.items():
+                    found.setdefault(vin, {}).update(car)
+                ack.acknowledge_vehicle_status_updates.sequence_number = msg.vehicle_status_updates.sequence_number
+            elif kind == "vepUpdates":
+                d = MessageToDict(msg, preserving_proto_field_name=True)
+                for vin, upd in (d.get("vepUpdates", {}).get("updates") or {}).items():
+                    found.setdefault(vin, {}).update(upd.get("attributes") or {})
+                ack.acknowledge_vep_updates_by_vin.sequence_number = msg.vepUpdates.sequence_number
+            else:
+                continue
             ws.send_binary(ack.SerializeToString())
     finally:
         try:
@@ -357,10 +362,13 @@ def status(data_dir, debug=False):
         try:
             attrs = wsdata.get(vin)
             if attrs:
-                soc, _, ts = ws_value(attrs, "soc")
-                rng, rng_disp, _ = ws_value(attrs, "rangeelectric")
-                chg, _, _ = ws_value(attrs, "chargingactive")
-                chgst, _, _ = ws_value(attrs, "chargingstatus")
+                getv = attr_value if isinstance((attrs.get("soc") or {}).get("metadata"), dict) or "value" in (attrs.get("soc") or {}) else ws_value
+                soc, _, ts = getv(attrs, "soc")
+                rng, rng_disp, _ = getv(attrs, "rangeelectric")
+                chg, _, _ = getv(attrs, "chargingactive")
+                if chg is None and "chargingactive" in attrs:
+                    chg = False
+                chgst, _, _ = getv(attrs, "chargingstatus")
                 item["source"] = "websocket"
             else:
                 r = get_widget(vin, token, dlog)
@@ -377,7 +385,8 @@ def status(data_dir, debug=False):
             item.update({
                 "soc": to_number(soc),
                 "range": to_number(rng_disp) if to_number(rng_disp) is not None else to_number(rng),
-                "charging": (str(chg).lower() in ("true", "1")) if chg is not None else None,
+                "charging": (str(chg).lower() in ("true", "1")) if chg is not None
+                else (any(x in str(chgst) for x in ("CHARGING_ACTIVE", "_CHARGING")) and "NO_CHARGING" not in str(chgst)) if chgst else None,
                 "charging_status": chgst,
                 "timestamp": ts,
             })
