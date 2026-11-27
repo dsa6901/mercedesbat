@@ -208,7 +208,8 @@ def api_headers(access_token):
         "ris-application-version": APP_VERSION,
         "ris-sdk-version": SDK_VERSION,
         "X-ApplicationName": APP_NAME,
-        "X-Locale": "fr-FR",
+        "X-Locale": "de-DE",
+        "Content-Type": "application/json; charset=UTF-8",
         "User-Agent": APP_UA,
         "Content-Type": "application/json; charset=UTF-8",
     }
@@ -260,7 +261,8 @@ def status(data_dir, debug=False):
         try:
             r = requests.get("%s/v1/vehicle/%s/vehicleattributes" % (WIDGET_BASE, vin),
                              headers=api_headers(token), timeout=TIMEOUT)
-            r.raise_for_status()
+            if r.status_code >= 400:
+                raise RuntimeError("HTTP %s : %s" % (r.status_code, r.text[:500]))
             msg = vehicle_events_pb2.VehicleStatusUpdate()
             msg.ParseFromString(r.content)
             d = MessageToDict(msg, preserving_proto_field_name=True)
