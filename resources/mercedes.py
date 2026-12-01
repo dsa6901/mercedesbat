@@ -366,7 +366,7 @@ def status(data_dir, debug=False):
         cars.extend(fleet.get("bookedVehicles", []))
 
     vins = [c.get("vin") or c.get("fin") for c in cars if c.get("vin") or c.get("fin")]
-    dlog = [] if debug else None
+    dlog = []
     wsdata = {}
     try:
         wsdata = ws_read(token, vins, log=dlog)
@@ -380,6 +380,9 @@ def status(data_dir, debug=False):
         if not vin:
             continue
         item = {"tries": dlog} if debug else {}
+        raw = wsdata.get(vin) or {}
+        diag = {"ws_soc": raw.get("soc"), "ws_nb_attr": len(raw),
+                "ws_soc_keys": sorted(k for k in raw if "soc" in k.lower())[:15]}
         item.update({"vin": vin, "name": car.get("licensePlate") or car.get("salesRelatedInformation", {})
                 .get("baumuster", {}).get("baumusterDescription") or vin})
         try:
@@ -419,6 +422,8 @@ def status(data_dir, debug=False):
                 item["keys"] = sorted(k for k in attrs if any(x in k.lower() for x in ("soc", "rang", "charg")))
         except Exception as e:  # noqa
             item["error"] = "Lecture impossible : %s" % e
+            diag["trace"] = [str(x)[:300] for x in dlog[-25:]]
+            item["diag"] = diag
         vehicles.append(item)
     return vehicles
 

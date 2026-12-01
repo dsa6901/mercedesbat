@@ -169,6 +169,9 @@ class mercedesbat extends eqLogic {
       }
       if (!empty($v['error'])) {
         log::add(__CLASS__, 'warning', $eq->getName() . ' : ' . $v['error']);
+        if (!empty($v['diag'])) {
+          log::add(__CLASS__, 'debug', $eq->getName() . ' diag : ' . json_encode($v['diag']));
+        }
         continue;
       }
       // Ne jamais remplacer une mesure par une mesure plus ancienne
