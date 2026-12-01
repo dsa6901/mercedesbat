@@ -171,6 +171,17 @@ class mercedesbat extends eqLogic {
         log::add(__CLASS__, 'warning', $eq->getName() . ' : ' . $v['error']);
         continue;
       }
+      // Ne jamais remplacer une mesure par une mesure plus ancienne
+      $tsNew = self::tsToEpoch($v['timestamp']);
+      $tsOld = intval($eq->getConfiguration('lastSocTs', 0));
+      if ($tsNew > 0 && $tsOld > 0 && $tsNew < $tsOld) {
+        log::add(__CLASS__, 'warning', $eq->getName() . ' : mesure plus ancienne ignorée (' . self::formatTs($v['timestamp']) . ')');
+        continue;
+      }
+      if ($tsNew > 0 && $tsNew != $tsOld) {
+        $eq->setConfiguration('lastSocTs', $tsNew);
+        $eq->save(true);
+      }
       if ($v['soc'] !== null) {
         $eq->checkAndUpdateCmd('soc', round($v['soc']));
       }
@@ -196,12 +207,21 @@ class mercedesbat extends eqLogic {
     return 'Pas en charge';
   }
 
-  private static function formatTs($ts) {
+  private static function tsToEpoch($ts) {
     if (!$ts) {
-      return date('d/m/Y H:i');
+      return 0;
+    }
+    if (is_numeric($ts)) {
+      $n = floatval($ts);
+      return intval($n > 100000000000 ? $n / 1000 : $n); // ms ou s
     }
     $t = strtotime($ts);
-    return $t ? date('d/m/Y H:i', $t) : $ts;
+    return $t ? $t : 0;
+  }
+
+  private static function formatTs($ts) {
+    $t = self::tsToEpoch($ts);
+    return date('d/m/Y H:i', $t ? $t : time());
   }
 
   public static function cron() {

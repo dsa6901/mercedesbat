@@ -242,9 +242,17 @@ def attr_value(attrs, *names):
         if not isinstance(a, dict):
             continue
         meta = a.get("metadata") or {}
-        if meta.get("status") in ("VALUE_INVALID", "VALUE_NOT_AVAILABLE"):
+        # Seul VALUE_VALID (absent = 0 = valide) est fiable : VALUE_NOT_RECEIVED
+        # renvoie la derniere valeur en cache (ex. 100 % d'une ancienne charge).
+        if meta.get("status") not in (None, 0, "VALUE_VALID"):
             continue
-        return a.get("value"), a.get("display_value"), meta.get("timestamp")
+        # format widget (VehicleAttributeStatus) : statut au premier niveau
+        if a.get("status") not in (None, 0, "0", "VALUE_VALID"):
+            continue
+        val = next((a[k] for k in ("value", "int_value", "double_value", "bool_value", "string_value") if k in a), None)
+        if val is None and "metadata" in a:
+            val = 0  # proto3 : valeur 0 omise
+        return val, a.get("display_value"), meta.get("timestamp") or a.get("timestamp_in_ms") or a.get("timestamp")
     return None, None, None
 
 
@@ -281,10 +289,19 @@ def ws_read(token, vins, wait=45, log=None):
         "User-Agent: " + APP_UA,
     ]
     found = {}
+
+    def soc_ok(v):
+        a = found.get(v, {}).get("soc")
+        if not isinstance(a, dict):
+            return False
+        if isinstance(a.get("metadata"), dict) or "value" in a:
+            return attr_value({"soc": a}, "soc")[0] is not None
+        return ws_value({"soc": a}, "soc")[0] is not None
+
     ws = websocket.create_connection(WS_URL, header=headers, timeout=15)
     try:
         end = time.time() + wait
-        while time.time() < end and not all("soc" in found.get(v, {}) for v in vins):
+        while time.time() < end and not all(soc_ok(v) for v in vins):
             try:
                 op, data = ws.recv_data()
             except websocket.WebSocketTimeoutException:
@@ -301,7 +318,13 @@ def ws_read(token, vins, wait=45, log=None):
                 d = MessageToDict(msg, preserving_proto_field_name=True)
                 cars = d.get("vehicle_status_updates", {}).get("vehicle_status_updates") or {}
                 for vin, car in cars.items():
-                    found.setdefault(vin, {}).update(car)
+                    cur = found.setdefault(vin, {})
+                    for k, val in car.items():
+                        # ne pas ecraser une valeur valide par une valeur non recue
+                        if isinstance(val, dict) and isinstance(cur.get(k), dict) and \
+                                attr_value({k: val}, k)[0] is None and attr_value({k: cur[k]}, k)[0] is not None:
+                            continue
+                        cur[k] = val
                 ack.acknowledge_vehicle_status_updates.sequence_number = msg.vehicle_status_updates.sequence_number
             elif kind == "vepUpdates":
                 d = MessageToDict(msg, preserving_proto_field_name=True)
@@ -361,6 +384,7 @@ def status(data_dir, debug=False):
                 .get("baumuster", {}).get("baumusterDescription") or vin})
         try:
             attrs = wsdata.get(vin)
+            soc = None
             if attrs:
                 getv = attr_value if isinstance((attrs.get("soc") or {}).get("metadata"), dict) or "value" in (attrs.get("soc") or {}) else ws_value
                 soc, _, ts = getv(attrs, "soc")
@@ -370,7 +394,8 @@ def status(data_dir, debug=False):
                     chg = False
                 chgst, _, _ = getv(attrs, "chargingstatus")
                 item["source"] = "websocket"
-            else:
+            if soc is None:
+                # websocket absent ou valeur non valide : lecture widget
                 r = get_widget(vin, token, dlog)
                 msg = vehicle_events_pb2.VehicleStatusUpdate()
                 msg.ParseFromString(r.content)
