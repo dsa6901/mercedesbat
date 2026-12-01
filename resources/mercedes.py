@@ -353,7 +353,29 @@ def ws_value(attrs, name):
     return val, a.get("display_value"), a.get("timestamp") or a.get("timestamp_in_ms")
 
 
+class RateLimited(Exception):
+    pass
+
+
+def _block_set(data_dir, blocked):
+    st = load_state(data_dir)
+    if blocked:
+        n = int(st.get("ws_block_count", 0)) + 1
+        st["ws_block_count"] = n
+        st["ws_block_until"] = int(time.time()) + min(3600 * (2 ** (n - 1)), 6 * 3600)
+    else:
+        st.pop("ws_block_count", None)
+        st.pop("ws_block_until", None)
+    save_state(data_dir, st)
+    return st.get("ws_block_until")
+
+
 def status(data_dir, debug=False):
+    until = int(load_state(data_dir).get("ws_block_until", 0))
+    if until > time.time():
+        # Mercedes a limite les connexions (429) : on attend au lieu d'insister
+        raise RateLimited("Mercedes limite les connexions, nouvel essai apres %s"
+                          % time.strftime("%H:%M", time.localtime(until)))
     token = get_token(data_dir)
     h = api_headers(token)
     r = requests.get(REST_BASE + "/v2/vehicles", headers=h, timeout=TIMEOUT)
@@ -370,9 +392,13 @@ def status(data_dir, debug=False):
     wsdata = {}
     try:
         wsdata = ws_read(token, vins, log=dlog)
+        _block_set(data_dir, False)
     except Exception as e:  # noqa
-        if dlog is not None:
-            dlog.append("ws error: %s: %s" % (type(e).__name__, e))
+        dlog.append("ws error: %s: %s" % (type(e).__name__, str(e)[:120]))
+        if "429" in str(e):
+            until = _block_set(data_dir, True)
+            raise RateLimited("Mercedes limite les connexions (429), nouvel essai apres %s"
+                              % time.strftime("%H:%M", time.localtime(until)))
 
     vehicles = []
     for car in cars:

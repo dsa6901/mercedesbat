@@ -228,7 +228,7 @@ class mercedesbat extends eqLogic {
   }
 
   public static function cron() {
-    $every = max(5, intval(config::byKey('refreshMinutes', __CLASS__, 15)));
+    $every = max(15, intval(config::byKey('refreshMinutes', __CLASS__, 30)));
     if (intval(date('i')) % $every != 0) {
       return;
     }

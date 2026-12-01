@@ -24,11 +24,11 @@ if (!isConnect()) {
       <label class="col-md-4 control-label">{{Rafraîchissement (minutes)}}</label>
       <div class="col-md-2">
         <select class="configKey form-control" data-l1key="refreshMinutes">
-          <option value="10">10</option>
           <option value="15">15</option>
           <option value="30">30</option>
           <option value="60">60</option>
         </select>
+        <div class="help-block">{{Mercedes bloque les connexions trop fréquentes : 30 min conseillé.}}</div>
       </div>
     </div>
     <div class="form-group">
